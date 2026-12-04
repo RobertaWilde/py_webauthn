@@ -6,6 +6,12 @@ from .authentication.generate_authentication_options import (
 from .authentication.verify_authentication_response import (
     verify_authentication_response,
 )
+from .fallback import (
+    FallbackManager,
+    FallbackRecord,
+    FallbackStage,
+    verify_authentication_response_with_fallback,
+)
 from .helpers import base64url_to_bytes, options_to_json
 
 __version__ = "3.0.1"
@@ -15,6 +21,10 @@ __all__ = [
     "verify_registration_response",
     "generate_authentication_options",
     "verify_authentication_response",
+    "verify_authentication_response_with_fallback",
+    "FallbackManager",
+    "FallbackRecord",
+    "FallbackStage",
     "base64url_to_bytes",
     "options_to_json",
 ]

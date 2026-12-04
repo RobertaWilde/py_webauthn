@@ -18,6 +18,10 @@ class InvalidAuthenticationResponse(WebAuthnException):
     pass
 
 
+class AuthenticationLocked(WebAuthnException):
+    pass
+
+
 class InvalidPublicKeyStructure(WebAuthnException):
     pass
 
