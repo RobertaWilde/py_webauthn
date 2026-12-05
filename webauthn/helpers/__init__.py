@@ -22,6 +22,19 @@ from .parse_registration_options_json import parse_registration_options_json
 from .validate_certificate_chain import validate_certificate_chain
 from .verify_safetynet_timestamp import verify_safetynet_timestamp
 from .verify_signature import verify_signature
+from .challenge_store import (
+    ChallengeRecord,
+    ChallengeStore,
+    ChallengeTable,
+    ChallengeManager,
+    ChallengeRegistry,
+    InvalidChallenge,
+    EmptyChallenge,
+    ChallengeNotFound,
+    ChallengeExpired,
+    ChallengeAlreadyConsumed,
+    ChallengeSessionMismatch,
+)
 
 __all__ = [
     "aaguid_to_string",
@@ -48,4 +61,15 @@ __all__ = [
     "validate_certificate_chain",
     "verify_safetynet_timestamp",
     "verify_signature",
+    "ChallengeStore",
+    "ChallengeRecord",
+    "ChallengeTable",
+    "ChallengeManager",
+    "ChallengeRegistry",
+    "InvalidChallenge",
+    "EmptyChallenge",
+    "ChallengeNotFound",
+    "ChallengeExpired",
+    "ChallengeAlreadyConsumed",
+    "ChallengeSessionMismatch",
 ]

@@ -72,3 +72,45 @@ class InvalidCBORData(WebAuthnException):
 
 class InvalidAttestationObjectStructure(WebAuthnException):
     pass
+
+
+class InvalidChallenge(WebAuthnException, ValueError):
+    """Base class for challenge lifecycle validation failures.
+
+    Also subclasses :class:`ValueError` so callers that treat malformed or
+    rejected challenge input as a value error can catch it uniformly.
+    """
+
+
+# Generic alias for code that names the base failure ``ChallengeError``.
+ChallengeError = InvalidChallenge
+
+
+class EmptyChallenge(InvalidChallenge):
+    """A challenge was missing or empty."""
+
+
+class ChallengeNotFound(InvalidChallenge):
+    """No unexpired challenge record exists for the presented challenge."""
+
+
+class ChallengeExpired(InvalidChallenge):
+    """The challenge's expiration time has passed."""
+
+
+class ChallengeAlreadyConsumed(InvalidChallenge):
+    """The challenge was already consumed by a previous successful validation."""
+
+
+class ChallengeSessionMismatch(InvalidChallenge):
+    """The challenge is bound to a different session than the one presenting it."""
+
+
+# Convenience aliases for callers that prefer the ``*Error`` naming convention.
+InvalidChallengeError = InvalidChallenge
+ChallengeValidationError = InvalidChallenge
+EmptyChallengeError = EmptyChallenge
+ChallengeNotFoundError = ChallengeNotFound
+ChallengeExpiredError = ChallengeExpired
+ChallengeAlreadyConsumedError = ChallengeAlreadyConsumed
+ChallengeSessionMismatchError = ChallengeSessionMismatch

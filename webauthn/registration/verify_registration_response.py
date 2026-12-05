@@ -13,7 +13,7 @@ from webauthn.helpers import (
     parse_registration_credential_json,
 )
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
-from webauthn.helpers.exceptions import InvalidRegistrationResponse
+from webauthn.helpers.exceptions import InvalidChallenge, InvalidRegistrationResponse
 from webauthn.helpers.structs import (
     AttestationFormat,
     ClientDataType,
@@ -22,6 +22,7 @@ from webauthn.helpers.structs import (
     RegistrationCredential,
     TokenBindingStatus,
 )
+from webauthn.challenge_store import ChallengeStore
 from .formats.android_key import verify_android_key
 from .formats.android_safetynet import verify_android_safetynet
 from .formats.apple import verify_apple
@@ -67,13 +68,16 @@ expected_token_binding_statuses = [
 def verify_registration_response(
     *,
     credential: Union[str, Dict[str, Any], RegistrationCredential],
-    expected_challenge: bytes,
+    expected_challenge: Optional[bytes] = None,
     expected_rp_id: str,
     expected_origin: Union[str, List[str]],
     require_user_presence: bool = True,
     require_user_verification: bool = False,
     supported_pub_key_algs: List[COSEAlgorithmIdentifier] = default_supported_pub_key_algs,
     pem_root_certs_bytes_by_fmt: Optional[Mapping[AttestationFormat, List[bytes]]] = None,
+    challenge_store: Optional[ChallengeStore] = None,
+    session_id: Optional[str] = None,
+    **challenge_store_aliases: Any,
 ) -> VerifiedRegistration:
     """Verify an authenticator's response to navigator.credentials.create()
 
@@ -81,7 +85,8 @@ def verify_registration_response(
         - `credential`: The value returned from `navigator.credentials.create()`. Can be either a
           stringified JSON object, a plain dict, or an instance of RegistrationCredential
         - `expected_challenge`: The challenge passed to the authenticator within the preceding
-          registration options.
+          registration options. Required when `challenge_store` is not supplied; when a store is
+          supplied it is also compared byte-for-byte as a defense-in-depth check.
         - `expected_rp_id`: The Relying Party's unique identifier as specified in the preceding
           registration options.
         - `expected_origin`: The domain, with HTTP protocol (e.g. "https://domain.here"), on which
@@ -94,6 +99,12 @@ def verify_registration_response(
           restrict support to. Defaults to all supported algorithm IDs.
         - (optional) `pem_root_certs_bytes_by_fmt`: A list of root certificates, in PEM format, to
           be used to validate the certificate chains for specific attestation statement formats.
+        - (optional) `challenge_store`: A `webauthn.ChallengeStore` holding the challenge table.
+          When provided, the presented challenge is validated for emptiness, existence, expiry,
+          session binding, and one-time consumption atomically. Any challenge failure raises
+          `InvalidRegistrationResponse`.
+        - (optional) `session_id`: The session that initiated the ceremony; must equal the session
+          the challenge was issued to in `challenge_store`.
 
     Returns:
         Information about the authenticator and registration
@@ -101,6 +112,23 @@ def verify_registration_response(
     Raises:
         `helpers.exceptions.InvalidRegistrationResponse` if the response cannot be verified
     """
+    # Accept descriptive alternative keyword names for the store/session.
+    if challenge_store is None:
+        challenge_store = (
+            challenge_store_aliases.pop("challenge_manager", None)
+            or challenge_store_aliases.pop("challenge_table", None)
+            or challenge_store_aliases.pop("challenge_registry", None)
+            or challenge_store_aliases.pop("challenge_cache", None)
+            or challenge_store_aliases.pop("store", None)
+        )
+    if session_id is None:
+        session_id = challenge_store_aliases.pop("session", None)
+    if challenge_store_aliases:
+        raise TypeError(
+            "verify_registration_response got unexpected keyword argument(s): "
+            + ", ".join(sorted(challenge_store_aliases))
+        )
+
     if isinstance(credential, str) or isinstance(credential, dict):
         credential = parse_registration_credential_json(credential)
 
@@ -133,8 +161,29 @@ def verify_registration_response(
             f'Unexpected client data type "{client_data.type}", expected "{ClientDataType.WEBAUTHN_CREATE}"'
         )
 
-    if expected_challenge != client_data.challenge:
-        raise InvalidRegistrationResponse("Client data challenge was not expected challenge")
+    presented_challenge = client_data.challenge
+
+    if challenge_store is not None:
+        # Enforce the challenge lifecycle against the server-side table:
+        # empty -> unknown -> already consumed -> expired -> wrong session,
+        # then atomically flip the row to consumed. This is the replay barrier
+        # and runs before expensive attestation verification so a captured
+        # challenge can never be reused.
+        try:
+            challenge_store.consume(presented_challenge, session_id=session_id or "")
+        except InvalidChallenge as exc:
+            raise InvalidRegistrationResponse(f"Challenge validation failed: {exc}") from exc
+
+        if expected_challenge is not None and expected_challenge != presented_challenge:
+            raise InvalidRegistrationResponse("Client data challenge was not expected challenge")
+    else:
+        if expected_challenge is None:
+            raise InvalidRegistrationResponse(
+                "expected_challenge is required when no challenge_store is provided"
+            )
+
+        if expected_challenge != presented_challenge:
+            raise InvalidRegistrationResponse("Client data challenge was not expected challenge")
 
     if isinstance(expected_origin, str):
         if expected_origin != client_data.origin:

@@ -1,5 +1,6 @@
 from typing import List, Optional
 
+from webauthn.challenge_store import ChallengeStore
 from webauthn.helpers import generate_challenge, generate_user_handle
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers.structs import (
@@ -46,6 +47,8 @@ def generate_registration_options(
     exclude_credentials: Optional[List[PublicKeyCredentialDescriptor]] = None,
     supported_pub_key_algs: Optional[List[COSEAlgorithmIdentifier]] = None,
     hints: Optional[List[PublicKeyCredentialHint]] = None,
+    challenge_store: Optional[ChallengeStore] = None,
+    session_id: Optional[str] = None,
 ) -> PublicKeyCredentialCreationOptions:
     """Generate options for registering a credential via navigator.credentials.create()
 
@@ -61,6 +64,12 @@ def generate_registration_options(
         (optional) `authenticator_selection`: Require certain characteristics about an authenticator, like attachment, support for resident keys, user verification, etc...
         (optional) `exclude_credentials`: A list of credentials the user has previously registered so that they cannot re-register them.
         (optional) `supported_pub_key_algs`: A list of public key algorithm IDs the RP chooses to restrict support to. Defaults to all supported algorithm IDs.
+        (optional) `challenge_store`: A `webauthn.ChallengeStore` used to track the challenge with
+            lifecycle, session binding, and one-time consumption. When provided without an explicit
+            `challenge`, a fresh challenge is issued into the store; when `challenge` is given it
+            is registered as a store row.
+        (optional) `session_id`: The session to bind the challenge to when `challenge_store` is
+            provided. Defaults to the store's unbound session (`""`).
 
     Returns:
         Registration options ready for the browser. Consider using `helpers.options_to_json()` in this library to quickly convert the options to JSON.
@@ -92,7 +101,12 @@ def generate_registration_options(
     if supported_pub_key_algs:
         pub_key_cred_params = _generate_pub_key_cred_params(supported_pub_key_algs)
 
-    if not challenge:
+    if challenge_store is not None:
+        if challenge is None:
+            challenge = challenge_store.issue(session_id=session_id or "")
+        else:
+            challenge = challenge_store.add(challenge, session_id=session_id or "").challenge
+    elif not challenge:
         challenge = generate_challenge()
 
     if not exclude_credentials:

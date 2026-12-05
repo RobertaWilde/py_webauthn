@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Changes:**
+
+- Added `webauthn.ChallengeStore`, a thread-safe in-memory challenge lifecycle table with the columns `challenge`, `session_id`, `expires_at`, and `consumed`. Challenges issued through the store are time-bounded, bound to a session, and consumed exactly once via an atomic check-and-flag transition so replays (including concurrent duplicates) are rejected immediately ([`tests/test_challenge_store.py`](tests/test_challenge_store.py), `artifacts/bench_challenge_store.py`)
+- `verify_registration_response()` now accepts optional `challenge_store` and `session_id` keyword arguments to enforce challenge emptiness, existence, expiry, session binding, and one-time consumption as part of verification; all challenge lifecycle failures are raised as `InvalidRegistrationResponse`. The existing `expected_challenge`-only call path is unchanged and fully backward compatible
+- `generate_registration_options()` now accepts optional `challenge_store` and `session_id` arguments to mint (or register an explicit) challenge directly into the lifecycle table
+- New exceptions `InvalidChallenge` (also a `ValueError`), `EmptyChallenge`, `ChallengeNotFound`, `ChallengeExpired`, `ChallengeAlreadyConsumed`, and `ChallengeSessionMismatch` in `webauthn.helpers.exceptions`, re-exported from the `webauthn` package alongside `ChallengeStore`/`ChallengeRecord` and `ChallengeTable`/`ChallengeManager`/`ChallengeRegistry` aliases
+
 ## v3.0.1
 
 **Changes:**

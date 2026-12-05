@@ -55,6 +55,88 @@ You can also run these examples with the following:
 venv $> uv run -m examples.registration
 ```
 
+### Challenge Lifecycle, Sessions, and One-Time Use
+
+A WebAuthn challenge is the only value that binds a registration response to the
+current ceremony, so it must not be long-lived or reusable. If a challenge is
+stored indefinitely and checked only for equality, anyone who captures one (via
+logs, a proxy, or a leaked request) can replay valid registration responses and
+register extra credentials.
+
+`webauthn` ships a thread-safe `ChallengeStore` that maintains the challenge
+table required for safe registration ceremonies — one row per issued challenge
+with the four columns **challenge · session · expires_at · consumed**:
+
+| challenge (`bytes`) | session_id (`str`) | expires_at (epoch seconds) | consumed (`bool`) |
+| --- | --- | --- | --- |
+| 64 random bytes | `"sess-abc"` | `1733400000.0` | `False` |
+
+`consume()` validates the presented challenge atomically and flips `consumed`
+in the same critical section, so the first submission wins and every replay is
+immediately rejected. It also rejects empty challenges, unknown challenges,
+expired challenges, and challenges bound to a different session. The hot path is
+a handful of O(1) operations; 10,000 concurrent validations complete in well
+under 200 ms (see `artifacts/bench_challenge_store.py`).
+
+The store is optional and `verify_registration_response()` keeps its original
+`expected_challenge` interface — existing callers need no changes. To opt into
+lifecycle management, create one process-wide store (or back the same row shape
+with Redis/SQLite in a multi-process deployment), bind each challenge to the
+user's session, and pass the store and session into verification:
+
+```python
+from webauthn import (
+    ChallengeStore,
+    generate_registration_options,
+    verify_registration_response,
+)
+
+# One shared store for the application (default TTL: 300 seconds).
+challenge_store = ChallengeStore(ttl_seconds=300)
+
+# 1) Start the ceremony: issue a challenge bound to the caller's session.
+session_id = request.session["webauthn_session_id"]
+options = generate_registration_options(
+    rp_id="example.com",
+    rp_name="Example Co",
+    user_name="bob",
+    challenge_store=challenge_store,
+    session_id=session_id,
+)
+# Send options (e.g. via options_to_json) to the browser as usual.
+
+# 2) Verify the response. The store checks emptiness, existence, expiry,
+#    session binding, and one-time consumption before attestation work.
+# Every challenge failure (EmptyChallenge / ChallengeNotFound /
+# ChallengeExpired / ChallengeSessionMismatch / ChallengeAlreadyConsumed) is
+# surfaced as InvalidRegistrationResponse.
+verification = verify_registration_response(
+    credential=credential_dict,
+    expected_rp_id="example.com",
+    expected_origin="https://example.com",
+    challenge_store=challenge_store,
+    session_id=session_id,
+    # expected_challenge=options.challenge,  # optional defense-in-depth
+)
+
+# 3) Persist verification.credential_id / credential_public_key as before.
+```
+
+You can also drive the store directly (for example in a custom ceremony flow):
+
+```python
+challenge = challenge_store.issue(session_id="sess-abc")  # 64 random bytes
+record = challenge_store.consume(challenge, session_id="sess-abc")
+# record.consumed is True; a second consume() raises ChallengeAlreadyConsumed.
+challenge_store.purge_expired()  # periodically reclaim expired rows
+```
+
+The challenge lifecycle exceptions (`ChallengeExpired`,
+`ChallengeAlreadyConsumed`, `ChallengeSessionMismatch`, `EmptyChallenge`,
+`ChallengeNotFound`) are available from `webauthn` and
+`webauthn.helpers.exceptions`. For tests, pass a deterministic clock via
+`ChallengeStore(clock=...)` or use a short `ttl_seconds`.
+
 ### Authentication
 
 See **examples/authentication.py** for practical examples of using `generate_authentication_options()` and `verify_authentication_response()`.

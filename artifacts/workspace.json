@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid69533",
+  "B": "/home/dev/feedback/uid69533",
+  "sha": "0ddd748c08de510711669c76215e0f617d9126a1",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "duo-labs",
+    "repo": "py_webauthn",
+    "sha": "0ddd748c08de510711669c76215e0f617d9126a1"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "py_webauthn",
+    "cloneUrl": "https://github.com/RobertaWilde/py_webauthn.git"
+  },
+  "at": "2026-12-05T16:01:38.805Z"
+}
